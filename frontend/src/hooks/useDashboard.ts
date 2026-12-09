@@ -32,10 +32,10 @@ export function useDashboard() {
       setReceivedAt(lastRead.current);
       setError(null);
     } catch (failure) {
-      if (
-        !request.signal.aborted ||
-        request.signal.reason?.message?.includes("逾時")
-      ) {
+      const timedOut =
+        request.signal.reason instanceof Error &&
+        request.signal.reason.message.includes("逾時");
+      if (!request.signal.aborted || timedOut) {
         setError(
           request.signal.aborted
             ? "讀取逾時，請稍後重試。"

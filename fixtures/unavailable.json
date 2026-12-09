@@ -1,4 +1,13 @@
-[
-  {"provider":"codex","error":{"code":401,"message":"authentication required"}},
-  {"provider":"claude","usage":{"updatedAt":"2026-10-24T08:46:17Z","loginMethod":"Pro"}}
-]
+{
+  "schemaVersion": 2,
+  "provider": "antigravity",
+  "error": {
+    "code": "authentication_required"
+  },
+  "collection": {
+    "lastAttemptAt": "2026-12-09T09:28:14.000Z",
+    "lastSuccessAt": null,
+    "nextAttemptAt": "2026-12-09T09:43:14.000Z"
+  },
+  "retained": false
+}

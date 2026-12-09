@@ -1,57 +1,21 @@
 name: kobo-token-monitor
-x-worker: &worker
-  image: kobo-token-worker:local
-  build:
-    context: .
-    target: worker
-  restart: unless-stopped
-  stop_grace_period: 10s
+
 services:
-  master:
-    image: kobo-token-master:local
-    build:
-      context: .
-      target: master
+  monitor:
+    image: kobo-antigravity-monitor:local
+    build: .
+    hostname: kobo-token-monitor
     restart: unless-stopped
     environment:
-      WORKERS_CONFIG: /app/workers.json
-      POLL_INTERVAL_SECONDS: "60"
-      WORKER_TIMEOUT_SECONDS: "5"
+      POLL_INTERVAL_SECONDS: "${POLL_INTERVAL_SECONDS:-60}"
+      CLI_TIMEOUT_SECONDS: "${CLI_TIMEOUT_SECONDS:-45}"
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
     volumes:
-      - ./workers.json:/app/workers.json:ro
       - data:/data
+      - auth:/auth
     stop_grace_period: 10s
-  codex-1:
-    <<: *worker
-    environment:
-      WORKER_ID: codex-1
-      PROVIDER: codex
-    volumes:
-      - codex-1-auth:/auth
-      - codex-1-data:/data
-  codex-2:
-    <<: *worker
-    environment:
-      WORKER_ID: codex-2
-      PROVIDER: codex
-    volumes:
-      - codex-2-auth:/auth
-      - codex-2-data:/data
-  claude-1:
-    <<: *worker
-    environment:
-      WORKER_ID: claude-1
-      PROVIDER: claude
-    volumes:
-      - claude-1-auth:/auth
-      - claude-1-data:/data
+
 volumes:
   data:
-  codex-1-auth:
-  codex-1-data:
-  codex-2-auth:
-  codex-2-data:
-  claude-1-auth:
-  claude-1-data:
+  auth:

@@ -1,4 +1,5 @@
 .git
+.DS_Store
 node_modules
 frontend/dist
 output
@@ -6,5 +7,6 @@ data
 .env*
 *.local.json
 *.test.mjs
+**/*.test.mjs
 fixtures
 README.md

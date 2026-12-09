@@ -6,42 +6,34 @@ export type UsageState =
   | "stale"
   | "partial"
   | "quota_reached";
+
 export type CollectionState =
   | "ok"
   | "unknown"
   | "authentication_required"
   | "rate_limited"
   | "timeout"
-  | "query_failed"
-  | "worker_unavailable";
-export interface UsageWindow {
+  | "query_failed";
+
+export interface QuotaWindow {
   usedPercent: number | null;
   resetsAt: string | null;
   windowMinutes: number | null;
 }
-export interface Provider {
+
+export interface QuotaGroup {
   id: string;
-  provider: "codex" | "claude";
   name: string;
-  account: string | null;
-  usage: {
-    state: UsageState;
-    caption: string;
-    measuredAt: string | null;
-    retained: boolean;
-    quotaReached: boolean;
-    primary: UsageWindow;
-    secondary: UsageWindow;
-  };
-  collection: {
-    status: CollectionState;
-    lastAttemptAt: string | null;
-    lastSuccessAt: string | null;
-    nextAttemptAt: string | null;
-  };
+  models: string[];
+  state: UsageState;
+  caption: string;
+  quotaReached: boolean;
+  fiveHour: QuotaWindow;
+  weekly: QuotaWindow;
 }
+
 export interface Dashboard {
-  schemaVersion: 1;
+  schemaVersion: 2;
   revision: number;
   serverTime: string;
   pollIntervalSeconds: number;
@@ -53,7 +45,22 @@ export interface Dashboard {
     collecting: boolean;
     renderError: string | null;
   };
-  providers: Provider[];
+  antigravity: {
+    provider: "antigravity";
+    name: "Antigravity";
+    state: UsageState;
+    caption: string;
+    measuredAt: string | null;
+    retained: boolean;
+    quotaReached: boolean;
+    groups: QuotaGroup[];
+    collection: {
+      status: CollectionState;
+      lastAttemptAt: string | null;
+      lastSuccessAt: string | null;
+      nextAttemptAt: string | null;
+    };
+  };
 }
 
 export async function fetchDashboard(signal: AbortSignal): Promise<Dashboard> {
@@ -61,9 +68,11 @@ export async function fetchDashboard(signal: AbortSignal): Promise<Dashboard> {
   if (!response.ok) throw new Error(`讀取失敗（HTTP ${response.status}）`);
   const data = await response.json();
   if (
-    data?.schemaVersion !== 1 ||
-    !Array.isArray(data.providers) ||
-    !data.service ||
+    data?.schemaVersion !== 2 ||
+    !data?.antigravity ||
+    !Array.isArray(data.antigravity.groups) ||
+    !data.antigravity.collection ||
+    !data?.service ||
     !Number.isFinite(Date.parse(data.serverTime))
   ) {
     throw new Error("無法辨識伺服器資料，請重新整理頁面。");

@@ -1,23 +1,52 @@
-[
-  {
-    "provider": "codex",
-    "source": "codex-cli",
-    "usage": {
-      "loginMethod": "plus",
-      "updatedAt": "2026-10-24T08:45:59Z",
-      "primary": {"windowMinutes": 300, "usedPercent": 60, "resetsAt": "2026-10-24T12:28:06Z"},
-      "secondary": {"windowMinutes": 10080, "usedPercent": 9, "resetsAt": "2026-10-31T07:28:06Z"}
-    }
+{
+  "schemaVersion": 2,
+  "provider": "antigravity",
+  "usage": {
+    "updatedAt": "2026-12-09T09:28:14.000Z",
+    "groups": [
+      {
+        "id": "gemini",
+        "name": "Gemini Models",
+        "models": [
+          "Gemini 4 Neon",
+          "Gemini 4 Carbon",
+          "Gemini 4 Hydrogen"
+        ],
+        "fiveHour": {
+          "usedPercent": 3.38,
+          "windowMinutes": 300,
+          "resetsAt": "2026-12-09T10:32:52Z"
+        },
+        "weekly": {
+          "usedPercent": 67.03,
+          "windowMinutes": 10080,
+          "resetsAt": "2026-12-13T02:06:50Z"
+        }
+      },
+      {
+        "id": "claude-gpt",
+        "name": "Claude and GPT models",
+        "models": [
+          "Claude Opus 5.5",
+          "Claude Sonnet 5.5"
+        ],
+        "fiveHour": {
+          "usedPercent": 0,
+          "windowMinutes": 300,
+          "resetsAt": "2026-12-09T14:28:16Z"
+        },
+        "weekly": {
+          "usedPercent": 91.28,
+          "windowMinutes": 10080,
+          "resetsAt": "2026-12-12T04:42:25Z"
+        }
+      }
+    ]
   },
-  {
-    "provider": "claude",
-    "source": "claude",
-    "usage": {
-      "loginMethod": "Pro",
-      "updatedAt": "2026-10-24T08:46:17Z",
-      "dataConfidence": "percentOnly",
-      "primary": {"windowMinutes": 300, "usedPercent": 0},
-      "secondary": {"windowMinutes": 10080, "usedPercent": 100, "resetsAt": "2026-10-25T23:00:00Z"}
-    }
-  }
-]
+  "collection": {
+    "lastAttemptAt": "2026-12-09T09:28:14.000Z",
+    "lastSuccessAt": "2026-12-09T09:28:14.000Z",
+    "nextAttemptAt": null
+  },
+  "retained": false
+}

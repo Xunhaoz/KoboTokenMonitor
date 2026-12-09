@@ -1,131 +1,157 @@
-# Kobo Token Monitor
+# Kobo Token Monitor — Antigravity Quota
 
-自架的多帳號 Codex／Claude 訂閱用量看板。每個 worker container 負責一個帳號、一個 provider；master 定期收集快照，提供 React 總覽與 Kobo PNG。預設為兩個 Codex 帳號、一個 Claude 帳號。
+自架的單一服務 **Antigravity Quota** 看板，透過官方 Antigravity CLI（`agy`）定期查詢訂閱額度，同時提供 React 網頁看板與固定 **1072 × 1448** 的 Kobo 電子書 PNG。
+
+看板會顯示 Antigravity 的兩個模型群組——**Gemini Models** 與 **Claude and GPT models**——各自的 **5 小時額度** 與 **每週額度** **已使用百分比**（`0%` 綠 → `100%` 紅；無有效資料時顯示 `—`）以及重置時間，並在網頁下方整合顯示統一的 CLI 收集狀態列。
 
 ```text
-codex-1  ─┐
-codex-2  ─┼─ HTTP /snapshot ← master → /overview、/api/dashboard、/usage.png
-claude-1 ─┘
+agy -p /usage --output-format json → service/server.mjs → /、/api/dashboard、/status、/healthz、/usage.png
 ```
 
-Worker 各自保存登入、用量快照、排程與查詢狀態。master 不執行 CLI、不掛載登入 volume；沒有額外資料庫或訊息佇列。每個帳號以唯一 worker ID 區分，同 provider 的不同帳號不會互相覆蓋。不同帳號的百分比不相加。
+## Docker 部署（NAS / 遠端 Linux 主機）
 
-## Docker 部署
+專案提供單一容器的 `Dockerfile` 與 `compose.yaml`（服務名稱 `monitor`，映像 `kobo-antigravity-monitor:local`），內建 Node.js 24、官方 `agy` CLI、`fonts-noto-cjk` 繁體中文字型、`tini` 與遠端無桌面登入工具 `agy-login`，並支援 **`linux/amd64`** 與 **`linux/arm64`**（安裝腳本自動偵測主機架構下載原生 `agy` 執行檔）。
 
-需要 Docker Compose。支援 Linux amd64／arm64 的建置路徑。worker 映像使用 CodexBar 0.80.0、Codex 0.164.0、Claude Code 2.1.310；master 映像只包含 API、前端與產圖所需程式及中文字型。
+### 1. 準備環境設定（區網 Kobo 連線）
 
 ```sh
 cp -n .env.example .env
-docker compose build
-
-# 分別使用對應帳號登入，每個 worker 使用自己的 auth volume。
-docker compose run --rm --no-deps codex-1 codex login --device-auth
-docker compose run --rm --no-deps codex-2 codex login --device-auth
-docker compose run --rm --no-deps claude-1 claude auth login
-
-docker compose up -d
-docker compose logs -f master codex-1 codex-2 claude-1
 ```
 
-登入需本人完成 CLI 提示的授權。重新登入前，只需停止對應 worker，避免背景更新與登入同時操作憑證：
+預設 `.env` 僅綁定 `BIND_ADDRESS=127.0.0.1`（只允許主機本機存取）。若部署在 NAS 或遠端 Linux 主機上，需讓區域網路內的 Kobo 電子書閱讀器或瀏覽器連線，請編輯 `.env` 將 `BIND_ADDRESS` 設為該主機的**可信區網 IP**（例如 `192.168.1.50`）或 `0.0.0.0`，並依需求調整 `PORT`：
+
+```dotenv
+BIND_ADDRESS=192.168.1.50
+PORT=8080
+```
+
+### 2. 建置映像
 
 ```sh
-docker compose stop codex-2
-docker compose run --rm --no-deps codex-2 codex login --device-auth
-docker compose up -d codex-2
+docker compose build
 ```
 
-master 預設綁定主機 `127.0.0.1:8080`，可透過 `.env` 的 `BIND_ADDRESS`、`PORT` 調整。Worker 只有 Compose 網路內的 8080 port，沒有主機 port。端點為唯讀、免認證，限可信網路；遠端存取可接既有 VPN 或 HTTPS reverse proxy。
+### 3. 完成首次 Antigravity OAuth 登入（無桌面 / SSH 適用）
 
-### 增減 worker
-
-`workers.json` 決定 master 要讀取哪些 worker，以及網頁和 PNG 的排列順序：
-
-```json
-[
-  { "id": "codex-1", "name": "Codex 個人", "provider": "codex", "url": "http://codex-1:8080" },
-  { "id": "codex-2", "name": "Codex 工作", "provider": "codex", "url": "http://codex-2:8080" },
-  { "id": "claude-1", "name": "Claude", "provider": "claude", "url": "http://claude-1:8080" }
-]
+```sh
+docker compose run --rm -it monitor agy-login
 ```
 
-新增帳號時：
+`agy-login` 會自動啟用遠端 SSH OAuth 模式（設定 `SSH_CONNECTION`），操作流程如下：
 
-1. 在 `compose.yaml` 複製一個 worker service，套用 `<<: *worker`，設定唯一的 `WORKER_ID` 與 `PROVIDER`（`codex` 或 `claude`）。
-2. 為它建立獨立 `/auth`、`/data` named volumes，並在 Compose 底部宣告。不要與另一個 worker 共用登入 volume。
-3. 在 `workers.json` 加入相同 `id`、`provider`、顯示名稱與 service URL。
-4. 執行該 service 的登入命令，然後 `docker compose up -d 新服務名稱`。
-5. `docker compose up -d --force-recreate master` 載入新清單。
+1. 在終端畫面選擇 **`1. Google OAuth`**。
+2. 複製終端顯示的 Google 授權網址，貼到你本機電腦的瀏覽器完成登入與授權。
+3. 複製瀏覽器畫面顯示的授權碼，貼回遠端終端並按 Enter。
+4. 登入完成進入 CLI 畫面後，輸入 `/exit`（或連按兩次 `Ctrl+D`）離開；`agy-login` 會自動驗證 `/usage` 並確認憑證已寫入持久化 `auth` volume（`/auth`）。
 
-移除帳號時，停止對應 service，從清單與 Compose 移除該服務，再重新建立 master。保留 named volumes 可供日後恢復；不必刪除登入資料。暫停 worker 但保留清單時，卡片仍會顯示並標記「Worker 離線」。空清單 `[]` 會顯示尚未設定 worker。
+### 4. 啟動監控服務
 
-這些是具名的帳號服務：不要對同一 service 使用 `--scale` 來新增帳號，因為那些副本會共用同一 worker ID 與憑證。各 worker 可獨立啟停，不要求全部正常才啟動 master。修改清單後需重新建立 master；尚未實作自動探索或熱更新。
+```sh
+docker compose up -d
+docker compose logs -f monitor
+```
 
-### 舊版遷移
+啟動後即可在瀏覽器開啟 `http://<NAS-IP>:8080/` 查看看板，或讓 Kobo 抓取 `http://<NAS-IP>:8080/usage.png`（1072 × 1448 繁體中文 PNG）。
 
-舊版 `monitor` 使用共用 `auth` volume。新版為各帳號建立全新的獨立 volumes，**不會自動搬移或複製舊憑證**。先在舊 Compose 設定下執行 `docker compose stop monitor`，再套用新版設定並分別登入。若已換成新版設定，可先用 `docker compose ls`／`docker ps` 確認舊容器並停止它，避免舊服務持續查詢。
+### 5. 檢查狀態、重新登入與切換帳號
 
-舊 `data` volume 可保留；舊快照沒有 worker ID，因此不會被猜測配對到新帳號。新 worker 完成查詢後會寫入新快照。`docker compose down` 保留 volumes；`down -v` 會刪除登入與快照。不要在不同機器上共用可變憑證檔。
+- **非互動檢查憑證是否有效**：
+  ```sh
+  docker compose run --rm monitor agy-login --check
+  ```
+- **憑證過期重新登入（或在 `agy` 內輸入 `/logout` 登出切換帳號）**：
+  ```sh
+  docker compose run --rm -it monitor agy-login
+  docker compose restart monitor
+  ```
+  > 服務在執行中時亦可改用 `docker compose exec -it monitor agy-login`。由於認證錯誤會觸發 15 分鐘退避，重新登入後執行 `docker compose restart monitor` 即可立即重新查詢額度。
 
-## 顯示與 API
+### 憑證持久化與 NAS 注意事項
 
-| master 路徑 | 用途 |
-| --- | --- |
-| `/`、`/overview` | 唯一的綜合總覽 tab，每個 worker 一張卡，桌面每列兩張，窄於 768px 改單欄 |
-| `/usage`、`/cli` | 舊連結導向 `/overview` |
-| `/api/dashboard` | 用量、收集狀態、服務資訊；`providers[].id` 為 worker ID，`provider` 為服務種類 |
-| `/usage.png` | 固定 **1072 × 1448** 的 PNG |
-| `/status` | `providers` 依 worker ID 分組的狀態 |
-| `/healthz` | master 排程與產圖健康檢查 |
+- **無需桌面或 D-Bus Keyring**：官方 Linux `agy` CLI 在容器／SSH 無桌面環境下會自動採用內建檔案式憑證儲存，並將所有憑證與設定保存於 `/auth`（對應 `HOME=/auth` 與 XDG 目錄）。
+- **重啟與重建保留登入狀態**：Named volumes `auth`（`/auth`）與 `data`（`/data`）在 `docker compose restart`、`docker compose down && docker compose up -d` 及重新 `docker compose build` 時皆會完整保留；僅執行 **`docker compose down -v`** 才會刪除 volumes 並清除已儲存憑證。
+- **NAS Bind Mount 權限**：容器預設以非 root 使用者 `node`（UID/GID `1000:1000`）執行。若改用主機資料夾掛載（如 `./auth:/auth`、`./data:/data`），請先確認目錄可由 `1000:1000` 寫入，或在 `compose.yaml` 中設定對應的 `user:`。
+- **`GEMINI_API_KEY` 限制**：使用 `GEMINI_API_KEY` 模式不支援 `/usage` 指令查詢 Antigravity 訂閱額度，請使用上方 Google OAuth 登入。
 
-每個 worker 提供內部 `/snapshot` 與 `/healthz`，不提供網頁或 PNG。`/snapshot` 僅讀取快照，不觸發 CLI。master 驗證 worker ID 與 provider，重新篩選公開欄位；不提供 token、完整 email、登入檔或原始 CLI 輸出。`record.account` 優先取 `usage.accountEmail`，缺少或無效時改取 `usage.identity.accountEmail`，只公開 @ 前字串，未知時為 null；master 的 `providers[].account` 同步提供此欄位。網頁與 PNG 標題為 `Codex - {{account}}` 或 `Claude - {{account}}`，帳號未知時使用設定名稱。舊快照仍可讀取。
+> **存取安全性**
+> 所有 HTTP 端點皆為唯讀、免認證，僅限本機或可信區域網路使用；若需跨網存取，請置於既有 VPN 或 HTTPS reverse proxy 後方。
 
-前端卡片包含用量、查詢、最近成功與重試狀態。網頁可自然往下捲動；PNG 在原本尺寸內，依 worker 數量等比例縮小並垂直堆疊，包含所有帳號，絕不增加圖片高度。Worker 越多文字越小。PNG 已測試 0、1、3、6 個 worker 的固定尺寸；實際電子看板的可讀性仍需裝置確認。
+## 本機直接啟動（macOS / Linux）
 
-前端依 master 輪詢間隔重新讀取資料，背景分頁暫停更新；重新整理不執行 CLI。讀取失敗保留舊畫面。`0%` 與未知 `—` 分別呈現。Worker 離線時 master 保留該 worker 上次資料與原測量時間，不影響其他帳號。資料超過十分鐘標示過期。master 健康並不代表每個帳號都已登入，請查看各張卡片。
-
-PNG GET／HEAD 會更新分鐘時鐘，同分鐘共用快取；新資料使快取失效。並行下載共用一次產圖。產圖失敗保留舊 PNG；沒有舊 PNG 時回傳 503。Kobo 仍需定期下載才能更新畫面。PNG 使用 Asia/Taipei 時區，網頁使用瀏覽器時區。
-
-## 排程與恢復
-
-| 設定 | 服務 | 預設 |
-| --- | --- | --- |
-| `WORKERS_CONFIG` | master | `workers.json` |
-| `WORKER_TIMEOUT_SECONDS` | master | 5 |
-| `POLL_INTERVAL_SECONDS` | master／worker | 60 |
-| `WORKER_ID`、`PROVIDER` | worker | 必填 |
-| `WORKER_NAME` | worker 內部快照名稱 | worker ID；總覽名稱由 master 清單決定 |
-| `CLI_TIMEOUT_SECONDS` | worker | 45 |
-| `DATA_DIR` | 兩者 | Docker `/data`，本機 `data` |
-
-master 啟動即並行讀取所有 worker，預設每分鐘更新。worker 啟動即查詢，完成後等待輪詢間隔，不重疊執行。兩層各自輪詢，總覽可能落後一個 master 輪詢週期。
-
-每輪僅查詢一次 usage：Codex 使用 CLI source，Claude 使用 Auto source。不再額外檢查或刷新認證，也不因登入失敗立即重查。登入失敗退避十五分鐘；429 遵守可解析的 Retry-After，其他錯誤採 2、4、8、15 分鐘退避。每個 worker 獨立處理，失敗時保留上次用量與帳號。
-
-## 本機開發與驗證
-
-Node.js 24：
+若要在已安裝並完成登入官方 `agy` CLI 的本機直接執行（例如 macOS 會透過系統 Keychain 與 Antigravity App 共用登入狀態，無需重新登入），需求為 Node.js 24 與已登入的 `agy` CLI（可先用 `agy --version` 與 `agy -p /usage --output-format json` 確認）：
 
 ```sh
 npm ci
 npm run build
-npm test
 npm start
-# master 預設讀取 workers.json；本機測試請把 URL 改為各 worker 的 localhost port。
-# worker 範例，請使用獨立登入與資料目錄：
-# WORKER_ID=codex-1 PROVIDER=codex DATA_DIR=./data/codex-1 PORT=8081 node service/worker.mjs
 ```
 
-`npm run dev` 啟動 Vite，代理 API 到本機 master 的 8080 port。完整 CLI 環境建議使用 Docker；本機 worker 需自行安裝 CodexBar 與對應 CLI，並設定各自獨立的 `HOME`、`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`XDG_CONFIG_HOME`。
+本機啟動預設監聽 `0.0.0.0:8080`；若僅供本機瀏覽，可加上 `HOST=127.0.0.1`：
 
 ```sh
-node render-dashboard.mjs --input fixtures/usage.json --output output/usage.png
-# 多帳號輸入為陣列，每筆保留 provider、usage，另加唯一 workerId 與 name。
-node render-dashboard.mjs --input my-usage.local.json --at now --output output/usage.png
+HOST=127.0.0.1 PORT=8080 npm start
 ```
 
-產圖使用 `@resvg/resvg-js`，輸出 PNG 與 SVG；Linux 需 Noto CJK 字型，或使用 `KOBO_FONT` 指定字型檔。預設範例的時間取最新測量時間，正式產圖使用 `--at now`。
+啟動後可開啟 `http://127.0.0.1:8080/` 查看網頁看板，或存取 `http://127.0.0.1:8080/usage.png` 取得 Kobo 電子紙圖片。
 
-測試涵蓋用量查詢、退避、帳號截取與保留、多 worker HTTP 整合、公開欄位篩選及固定 PNG 尺寸。執行 `npm test` 與 `npm run build` 驗證。
+## 端點說明
 
-若成功取得用量卻沒有可用帳號，worker 會記錄 `usage_account_missing`，僅含 provider、實際來源及兩個 email 欄位的狀態，不含 email 或憑證。可用 `docker compose logs claude-1` 檢查；不會為了補帳號執行額外認證查詢，也不沿用可能屬於不同登入帳號的舊名稱。
+| 路徑 | 用途 |
+| --- | --- |
+| `/` | 單一 Antigravity Quota React 看板（桌面 `>= 768px` 兩欄、窄螢幕單欄，含統一 CLI 狀態列） |
+| `/overview`、`/usage`、`/cli` | 相容舊路徑，自動導向 `/` |
+| `/api/dashboard` | `schemaVersion: 2` JSON，包含 `service` 與 `antigravity`（`groups[]` 含 `fiveHour`、`weekly` 及 `collection` 狀態） |
+| `/status` | 服務與 Antigravity 收集器狀態 JSON |
+| `/healthz` | 排程與產圖健康檢查（正常回傳 `200`，未就緒或失敗回傳 `503`） |
+| `/usage.png` | 固定 **1072 × 1448** 的 Kobo PNG（`Asia/Taipei` 時區，同分鐘共用快取；新資料使快取失效） |
+
+`/usage.png` 並行下載時會共用單一次產圖；若產圖暫時失敗會保留前一次成功寫入的 PNG，僅在尚無任何快取圖檔時回傳 `503`。Kobo 裝置端仍需定期抓取 `/usage.png` 以刷新畫面。
+
+## 環境變數
+
+| 變數 | 用途 | 預設值 |
+| --- | --- | --- |
+| `BIND_ADDRESS` | Docker Compose 主機綁定 IP | `127.0.0.1` |
+| `PORT` | HTTP 服務埠號 | `8080` |
+| `HOST` | Node 服務監聽位址 | `0.0.0.0` |
+| `POLL_INTERVAL_SECONDS` | 輪詢間隔秒數（最小 `10`） | `60` |
+| `CLI_TIMEOUT_SECONDS` | 單次 `agy` 查詢逾時秒數（最小 `1`） | `45` |
+| `DATA_DIR` | 快照 `usage.json` 與 `usage.png` 目錄 | Docker `/data`；本機 `data` |
+| `AGY_BIN` | Antigravity CLI 執行檔路徑或指令名稱 | `agy` |
+| `KOBO_FONT` | 選用，覆寫 PNG 產圖使用的字型檔路徑 | 系統預設字型 |
+
+背景查詢一律自動帶入 `AGY_CLI_DISABLE_AUTO_UPDATE=true`，避免被動輪詢觸發 CLI 自動更新。
+
+## 輪詢、退避與隱私規則
+
+- **不重疊輪詢**：服務啟動後立即執行第一次查詢，完成後再依 `POLL_INTERVAL_SECONDS` 排程下一輪。前端會依輪詢間隔重新讀取 `/api/dashboard`（背景分頁自動暫停），重新整理頁面或下載 `/usage.png` 都不會直接呼叫 CLI。
+- **錯誤退避**：
+  - 認證錯誤（`authentication_required`）：固定退避 **15 分鐘**，不反覆重試。
+  - 其他錯誤（限流、逾時、查詢失敗）：採 **2、4、8、15 分鐘** 指數退避；若錯誤訊息含可解析的 `Retry-After` 則優先遵守（上限 24 小時）。
+- **舊資料保留與過期**：查詢失敗時保留最後一次成功的額度與原始量測時間（`retained: true`），避免畫面歸零；量測時間超過 **10 分鐘** 即標示為資料過期（`stale`）。
+- **零敏感資訊保存**：快照與 API 回應均採白名單欄位過濾，不儲存也不對外回傳 token、email、登入憑證或原始 CLI 輸出。
+
+## 開發、手動產圖與測試
+
+```sh
+# 啟動 Vite 開發伺服器（代理 API 至本機 8080 port）
+npm run dev
+
+# 前端型別檢查與正式建置
+npm run build
+
+# 執行完整單元測試（資料模型、收集器、API、HTTP 伺服器與 PNG 產圖）
+npm test
+```
+
+手動執行 Kobo PNG／SVG 產圖工具（使用 `@resvg/resvg-js`，會同時輸出 `.png` 與同名 `.svg`）：
+
+```sh
+# 以範例快照產圖（預設 --at snapshot，時間取快照內的 updatedAt）
+node render-dashboard.mjs --input fixtures/usage.json --output output/usage.png
+
+# 以即時快照搭配目前時間產圖
+node render-dashboard.mjs --input data/usage.json --at now --output output/usage.png
+```
+
+Linux 環境產圖需安裝 Noto CJK 字型（Docker 映像已預裝 `fonts-noto-cjk`），亦可透過 `KOBO_FONT` 指定自訂字型檔。
